@@ -116,20 +116,26 @@ async function loadSessions() {
     session.municipality || session.municipality_name || session.tour_municipality || ""
   );
 
+  const seenActiveSessions = new Set();
+
   const sessions = (Array.isArray(allSessions) ? allSessions : [])
     .map(session => {
       const municipality = getSessionMunicipality(session);
       const eventDate = getSessionDate(session);
       const key = `${municipality}|${eventDate}`;
       const active = ACTIVE_TOUR_SESSIONS[key];
-      return active ? {
+
+      if (!active || seenActiveSessions.has(key)) return null;
+      seenActiveSessions.add(key);
+
+      return {
         ...session,
         municipality: municipality === "san jacinto" ? "San Jacinto" : "Batuan",
         event_date: eventDate,
         start_time: active.start,
         end_time: active.end,
         display_time: active.label
-      } : null;
+      };
     })
     .filter(Boolean);
 
@@ -169,9 +175,6 @@ async function loadSessions() {
     option.dataset.end = session.end_time;
     option.disabled = !carryoverSynced || remaining <= 0;
     option.textContent = `${session.municipality} · ${formatDate(session.event_date)} · ${session.display_time || `${formatTime(session.start_time)}–${formatTime(session.end_time)}`} (${remaining} slots left)`;
-    if (!carryoverSynced) {
-      option.textContent += " · database sync required";
-    }
     sessionSelect.appendChild(option);
   });
 
@@ -183,11 +186,8 @@ async function loadSessions() {
     sessionSelect.innerHTML = '<option value="">No sessions are currently available</option>';
   }
 
-  if (databaseNeedsSync) {
-    message.textContent =
-      "The carry-over bookings are protected. Booking will reopen after Supabase confirms all 3 San Jacinto bookings and all 30 Batuan bookings in the new sessions.";
-  } else if (sessions.length) {
-    message.textContent = "Availability includes the previous bookings and is updated from the booking database.";
+  if (!databaseNeedsSync && sessions.length) {
+    message.textContent = "Availability includes previous bookings and is updated from the booking database.";
   }
 }
 form.addEventListener("submit", async event => {
