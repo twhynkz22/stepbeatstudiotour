@@ -173,7 +173,7 @@ async function loadSessions() {
     option.dataset.date = session.event_date;
     option.dataset.start = session.start_time;
     option.dataset.end = session.end_time;
-    option.disabled = !carryoverSynced || remaining <= 0;
+    option.disabled = remaining <= 0;
     option.textContent = `${session.municipality} · ${formatDate(session.event_date)} · ${session.display_time || `${formatTime(session.start_time)}–${formatTime(session.end_time)}`} (${remaining} slots left)`;
     sessionSelect.appendChild(option);
   });
