@@ -94,23 +94,44 @@ function formatDate(date) {
 async function loadSessions() {
   const allSessions = await supabaseRequest("get_tour_sessions");
 
-  // Public booking allowlist: only these two sessions may be selected here.
-  // This is a frontend safeguard; the Supabase booking RPC must enforce the same
-  // allowlist server-side before this can be considered a complete booking lock.
-  const ACTIVE_TOUR_SESSIONS = [
-    { municipality: "San Jacinto", event_date: "2026-12-05", start_time: "17:00:00", end_time: "18:00:00" },
-    { municipality: "Batuan", event_date: "2026-12-06", start_time: "17:30:00", end_time: "18:30:00" }
-  ];
+  // Match the two active tour dates by municipality and date.
+  // Do not require an exact time-string match: Supabase may return TIME values
+  // as "17:00", "17:00:00", or with a date/time wrapper.
+  const ACTIVE_TOUR_SESSIONS = {
+    "san jacinto|2026-12-05": { label: "5:00 PM–6:00 PM", start: "17:00:00", end: "18:00:00" },
+    "batuan|2026-12-06": { label: "5:30 PM–6:30 PM", start: "17:30:00", end: "18:30:00" }
+  };
 
-  const normalizeTime = value => String(value || "").slice(0, 8);
-  const sessions = (Array.isArray(allSessions) ? allSessions : []).filter(session =>
-    ACTIVE_TOUR_SESSIONS.some(active =>
-      String(session.municipality || "").trim().toLowerCase() === active.municipality.toLowerCase() &&
-      String(session.event_date || "").slice(0, 10) === active.event_date &&
-      normalizeTime(session.start_time) === active.start_time &&
-      normalizeTime(session.end_time) === active.end_time
-    )
+  const normalizeMunicipality = value => String(value || "")
+    .toLowerCase()
+    .replace(/,?\s*masbate\b/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+  const getSessionDate = session => String(
+    session.event_date || session.session_date || session.date || ""
+  ).slice(0, 10);
+
+  const getSessionMunicipality = session => normalizeMunicipality(
+    session.municipality || session.municipality_name || session.tour_municipality || ""
   );
+
+  const sessions = (Array.isArray(allSessions) ? allSessions : [])
+    .map(session => {
+      const municipality = getSessionMunicipality(session);
+      const eventDate = getSessionDate(session);
+      const key = `${municipality}|${eventDate}`;
+      const active = ACTIVE_TOUR_SESSIONS[key];
+      return active ? {
+        ...session,
+        municipality: municipality === "san jacinto" ? "San Jacinto" : "Batuan",
+        event_date: eventDate,
+        start_time: active.start,
+        end_time: active.end,
+        display_time: active.label
+      } : null;
+    })
+    .filter(Boolean);
 
   // Carry-over totals from the previous two sessions.
   // The Supabase RPC must return booked_count INCLUDING these preserved bookings.
@@ -147,7 +168,7 @@ async function loadSessions() {
     option.dataset.start = session.start_time;
     option.dataset.end = session.end_time;
     option.disabled = !carryoverSynced || remaining <= 0;
-    option.textContent = `${session.municipality} · ${formatDate(session.event_date)} · ${formatTime(session.start_time)}–${formatTime(session.end_time)} (${remaining} slots left)`;
+    option.textContent = `${session.municipality} · ${formatDate(session.event_date)} · ${session.display_time || `${formatTime(session.start_time)}–${formatTime(session.end_time)}`} (${remaining} slots left)`;
     if (!carryoverSynced) {
       option.textContent += " · database sync required";
     }
@@ -197,7 +218,7 @@ form.addEventListener("submit", async event => {
       .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     const eventDate = selectedOption.dataset.date || "unknown-date";
     const startTime = selectedOption.dataset.start || "unknown-time";
-    const sessionFolder = startTime === "17:00:00" ? "session-1-500pm" : startTime === "17:30:00" ? "session-1-530pm" : "session-legacy";
+    const sessionFolder = municipalityFolder === "san-jacinto" ? "session-1-500pm" : municipalityFolder === "batuan" ? "session-1-530pm" : "session-legacy";
     const safeName = proofFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
     // Storage paths act as virtual folders: municipality/date/session/file.
     const proofPath = `municipalities/${municipalityFolder}/${eventDate}/${sessionFolder}/${Date.now()}-${crypto.randomUUID()}-${safeName}`;
